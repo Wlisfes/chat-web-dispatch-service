@@ -49,6 +49,7 @@ jobs:
             packages: write
         outputs:
             image: ${{ steps.image.outputs.name }}
+            deployment_files: ${{ steps.deployment_files.outputs.payload }}
 
         steps:
             - name: Check out repository
@@ -61,6 +62,19 @@ jobs:
                   repository="ghcr.io/${GITHUB_REPOSITORY,,}"
                   echo "name=${repository}:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
                   echo "latest=${repository}:latest" >> "$GITHUB_OUTPUT"
+
+            - name: 编码本机部署文件
+              id: deployment_files
+              shell: bash
+              run: |
+                  set -eu
+                  payload=$(tr -d '\r\n' < .github/workflows/deployment-files.b64)
+                  delimiter="$(uuidgen | tr -d '-')"
+                  {
+                    echo "payload<<${delimiter}"
+                    echo "$payload"
+                    echo "$delimiter"
+                  } >> "$GITHUB_OUTPUT"
 
             - name: Set up Docker Buildx
               uses: docker/setup-buildx-action@v3
@@ -100,7 +114,7 @@ jobs:
             group: deploy-chat-home-server
             cancel-in-progress: false
         permissions:
-            contents: read
+            contents: none
             packages: read
         env:
             DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/chat-web-dispatch-service' }}
@@ -109,9 +123,27 @@ jobs:
             IMAGE: ${{ needs.build.outputs.image }}
 
         steps:
-            - name: Check out deployment files
-              uses: actions/checkout@v4
-
+            - name: 还原 GitHub 构建任务提供的部署文件
+              shell: bash
+              env:
+                  DEPLOYMENT_FILES_B64: ${{ needs.build.outputs.deployment_files }}
+              run: |
+                  set -eu
+                  python3 - <<'PY'
+                  import base64, json, os, re
+                  from pathlib import Path
+                  target = Path(os.environ["RUNNER_TEMP"]) / "deployment-files"
+                  target.mkdir(parents=True, exist_ok=True)
+                  payload = json.loads(base64.b64decode(os.environ["DEPLOYMENT_FILES_B64"]))
+                  for name, encoded in payload.items():
+                      if re.fullmatch(r"[A-Za-z0-9_.-]+", name) is None:
+                          raise SystemExit("非法部署文件名：" + name)
+                      path = target / name
+                      path.write_bytes(base64.b64decode(encoded))
+                      path.chmod(0o755 if name.endswith(".sh") else 0o644)
+                  print("已还原部署文件：" + ", ".join(sorted(payload)))
+                  PY
+                  printf 'DEPLOY_FILES=%s\n' "$RUNNER_TEMP/deployment-files" >> "$GITHUB_ENV"
             - name: Validate local Docker host
               shell: bash
               run: |
@@ -137,12 +169,12 @@ jobs:
               shell: bash
               run: |
                   set -eu
-                  install -m 0644 deploy/compose.yml "$DEPLOY_PATH/compose.yml"
-                  install -m 0755 deploy/deploy.sh "$DEPLOY_PATH/deploy.sh"
-                  install -m 0755 deploy/bootstrap-database.sh "$DEPLOY_PATH/bootstrap-database.sh"
-                  install -m 0644 deploy/bootstrap-nacos-config.cjs "$DEPLOY_PATH/bootstrap-nacos-config.cjs"
+                  install -m 0644 ${DEPLOY_FILES}/compose.yml "$DEPLOY_PATH/compose.yml"
+                  install -m 0755 ${DEPLOY_FILES}/deploy.sh "$DEPLOY_PATH/deploy.sh"
+                  install -m 0755 ${DEPLOY_FILES}/bootstrap-database.sh "$DEPLOY_PATH/bootstrap-database.sh"
+                  install -m 0644 ${DEPLOY_FILES}/bootstrap-nacos-config.cjs "$DEPLOY_PATH/bootstrap-nacos-config.cjs"
                   if [ ! -f "$DEPLOY_PATH/.env" ]; then
-                    install -m 0600 deploy/.env.example "$DEPLOY_PATH/.env"
+                    install -m 0600 ${DEPLOY_FILES}/.env.example "$DEPLOY_PATH/.env"
                   fi
 
             - name: 清理旧版 Nacos 启动覆盖项
@@ -169,7 +201,7 @@ jobs:
 
             - name: 准备 Dispatch 运行时环境
               shell: bash
-              run: sh deploy/bootstrap-runtime.sh "$DEPLOY_PATH"
+              run: sh ${DEPLOY_FILES}/bootstrap-runtime.sh "$DEPLOY_PATH"
 
             - name: Pull and deploy image
               shell: bash
