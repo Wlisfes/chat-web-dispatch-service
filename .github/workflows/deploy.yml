@@ -40,12 +40,9 @@ jobs:
     build:
         name: Build and publish image
         needs: verify
-        runs-on:
-            - self-hosted
-            - linux
-            - chat-home-server
+        runs-on: ubuntu-latest
         concurrency:
-            group: build-${{ github.repository }}-${{ github.ref }}
+            group: build-${{ github.ref }}
             cancel-in-progress: true
         permissions:
             contents: read
@@ -81,8 +78,6 @@ jobs:
 
             - name: Set up Docker Buildx
               uses: docker/setup-buildx-action@v3
-              with:
-                  driver: docker
 
             - name: Log in to GitHub Container Registry
               uses: docker/login-action@v3
@@ -95,7 +90,6 @@ jobs:
               uses: docker/build-push-action@v6
               with:
                   context: .
-                  load: true
                   push: true
                   tags: |
                       ${{ steps.image.outputs.name }}
@@ -103,19 +97,10 @@ jobs:
                   labels: |
                       org.opencontainers.image.revision=${{ github.sha }}
                       org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-                  cache-from: type=local,src=/tmp/buildx-cache-dispatch
-                  cache-to: type=local,dest=/tmp/buildx-cache-dispatch-new,mode=max
+                  cache-from: type=gha
+                  cache-to: type=gha,mode=max
                   secrets: |
                       github_token=${{ secrets.GITHUB_TOKEN }}
-
-            - name: 整理本机构建缓存
-              shell: bash
-              run: |
-                  set -eu
-                  if [ -d /tmp/buildx-cache-dispatch-new ]; then
-                    rm -rf /tmp/buildx-cache-dispatch
-                    mv /tmp/buildx-cache-dispatch-new /tmp/buildx-cache-dispatch
-                  fi
 
     deploy:
         name: Deploy to home
@@ -126,7 +111,7 @@ jobs:
             - chat-home-server
         environment: production-home
         concurrency:
-            group: deploy-${{ github.repository }}
+            group: deploy-chat-home-server
             cancel-in-progress: false
         permissions:
             contents: none
@@ -233,11 +218,6 @@ jobs:
                     sleep "$delay"
                     attempt=$((attempt + 1))
                   done
-                  if docker image inspect "$IMAGE" >/dev/null 2>&1; then
-                    echo "镜像已在本机构建，跳过拉取：$IMAGE"
-                  else
-                    docker pull "$IMAGE"
-                  fi
                   cd "$DEPLOY_PATH"
                   ./deploy.sh "$IMAGE" compose.yml
 
