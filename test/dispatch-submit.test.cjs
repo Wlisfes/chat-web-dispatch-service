@@ -109,32 +109,6 @@ test('发送记录正常路径只插入一次，并写入缓存中的端口和�
     assert.equal(row.price, 108200)
 })
 
-test('端口忙换端口：只更新 submitted 记录的端口、设备、供应商和成本快照', async () => {
-    let captured
-    const dataSource = {
-        createQueryBuilder: () => {
-            const builder = {
-                update: () => builder,
-                set: values => ((captured = { values }), builder),
-                where: (sql, params) => ((captured.where = { sql, params }), builder),
-                updateEntity: () => builder,
-                execute: async () => ({ affected: 1 })
-            }
-            return builder
-        }
-    }
-    const moved = await new DispatchSubmitRecorder(dataSource, {}).reassign(99, message(), {
-        sender: sender({ portKeyId: 2002, simbankKeyId: 3002, payMode: 'postpaid' }),
-        downLocal: 30000
-    })
-    assert.equal(moved, true)
-    assert.equal(captured.values.portKeyId, 2002)
-    assert.equal(captured.values.simbankKeyId, 3002)
-    assert.equal(captured.values.payMode, 'postpaid')
-    assert.equal(captured.values.cost, 60000)
-    assert.equal(captured.where.params.submitted, 'submitted')
-})
-
 test('同一个 msgId 重投时插入被忽略，回查已有记录', async () => {
     const fake = fakeDataSource({ duplicate: true })
     const cache = { select: () => ({ sender: sender(), downLocal: 54100 }) }
@@ -154,18 +128,15 @@ test('提交缓存没有可用端口时拒绝入库', async () => {
     assert.equal(fake.inserted(), undefined)
 })
 
-test('换端口时跳过已忙端口，没有其他端口时返回 undefined', () => {
+test('提交时只选择通道内与目标国家匹配的端口', () => {
     const { DispatchSubmitCacheService } = require('../dist/modules/dispatch/dispatch.submit.cache')
     const cache = new DispatchSubmitCacheService({}, {})
     cache.snapshot = {
-        senders: new Map([[1001, [sender({ portKeyId: 1 }), sender({ portKeyId: 2 })]]]),
-        quotes: new Map(),
-        sendIntervals: new Map([[1001, 3000]])
+        senders: new Map([[1001, [sender({ portKeyId: 1 }), sender({ portKeyId: 2, countryKeyId: 9999 })]]]),
+        quotes: new Map()
     }
-    assert.equal(cache.selectExcept(message(), new Set([1])).sender.portKeyId, 2)
-    assert.equal(cache.selectExcept(message(), new Set([1, 2])), undefined)
-    assert.equal(cache.sendInterval(1001), 3000)
-    assert.equal(cache.sendInterval(9999), 0)
+    assert.equal(cache.select(message()).sender.portKeyId, 1)
+    assert.throws(() => cache.select(message({ route: { channelKeyId: 1002 } })), /通道没有可用 SIM 端口/)
 })
 
 test('端口按权重平滑轮询', () => {

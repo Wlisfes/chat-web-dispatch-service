@@ -14,7 +14,7 @@ import * as constants from '@/modules/dispatch/dispatch.constants'
  * - 通道名单存放在 Dispatch 自己的 Redis（db 5）。SRM 的事件队列是竞争消费，只有一个实例负责写入；
  * - 写入后向 Redis Pub/Sub 发通知，每个实例只改自己的订阅，不再写 Redis；
  * - 通知丢失时按 Redis 副本对账。启用的通道订阅，停用或删除的通道取消订阅，队列和积压消息保留；
- * - 短信队列仍是竞争消费，一条短信只由一个实例处理。选端口写入 SRM 设备短信记录后，通过 Observe 模拟设备发送并写回结果。
+ * - 短信队列仍是竞争消费，一条短信只由一个实例处理。选端口写入 SRM 设备短信记录后，调用 SendMock 原生短信接口。
  */
 @Injectable()
 export class DispatchService implements OnApplicationBootstrap, OnApplicationShutdown {
@@ -217,8 +217,8 @@ export class DispatchService implements OnApplicationBootstrap, OnApplicationShu
     }
 
     /**
-     * 发送短信：按 msgId 幂等写入发送记录，再异步提交 Observe 端口发送队列，受理后确认 MQ 消息。
-     * 发送结果由设备回执写回。入库失败时抛错，由 MQ 拒绝并进入死信；提交失败只写入发送记录，不重新入队。
+     * 发送短信：按 msgId 幂等写入发送记录，再调用 SendMock。受理后确认 MQ 消息，异步结果由回调写回。
+     * 入库失败时抛错，由 MQ 拒绝并进入死信；SendMock 提交失败只写入发送记录，不重新入队。
      */
     private async fetchSender(payload: ChannelQueuePayload): Promise<'ack'> {
         const { message, route } = payload
@@ -226,13 +226,12 @@ export class DispatchService implements OnApplicationBootstrap, OnApplicationShu
         const record = await this.submitRecorder.submit(payload)
         const outcome = await this.sendService.send(payload, record)
         const portKeyId = outcome.portKeyId ?? record.portKeyId
-        const moved = portKeyId !== record.portKeyId ? `（端口忙，已从 ${record.portKeyId} 换到 ${portKeyId}）` : ''
-        const summary = `msgId=${message.msgId}，msgKeyId=${record.keyId}，channel=${route.channelAlias}，portKeyId=${portKeyId}${moved}，toNumber=${message.toNumber}`
+        const summary = `msgId=${message.msgId}，msgKeyId=${record.keyId}，channel=${route.channelAlias}，portKeyId=${portKeyId}，toNumber=${message.toNumber}`
         const elapsed = `耗时=${Math.round(performance.now() - startedAt)}ms`
         if (outcome.skipped) {
             this.logger.log(`短信已有发送结果，跳过重复发送：${summary}，sendStatus=${outcome.sendStatus}，${elapsed}`)
         } else if (outcome.pending) {
-            this.logger.log(`短信已提交设备，等待回执：${summary}，statusCode=${outcome.statusCode}，${elapsed}`)
+            this.logger.log(`短信已提交 SendMock，等待结果：${summary}，statusCode=${outcome.statusCode}，${elapsed}`)
         } else {
             this.logger.warn(
                 `短信提交失败：${summary}，sendStatus=${outcome.sendStatus}，statusCode=${outcome.statusCode}，原因=${outcome.statusMessage}，${elapsed}`

@@ -1,5 +1,13 @@
 # Dispatch 部署变更记录
 
+## 2026-12-22：清理旧 Observe 代码
+
+- 影响机器：`chat-home-server`。
+- 变更内容：移除 Observe TCP 客户端、模块及其配置常量，移除端口忙换端口和发送间隔字段，移除 `@nestjs/microservices` 依赖。提交和失败写回继续调用 SendMock，运行所需的 `rxjs` 保留。
+- 机器侧操作：升级镜像即可，无数据库或 Nacos 配置变更。旧 Observe 环境与队列不自动删除，确认其他服务不再使用后另行清理。
+- 验证命令：`yarn format:check`、`yarn test`；核对启动和 SendMock 提交日志。
+- 回滚方法：回退 Dispatch 镜像；已提交到 SendMock 的记录保留。
+
 ## 2026-10-28：移除回执写回和供应商计费
 
 - 影响机器：`chat-home-server`。
