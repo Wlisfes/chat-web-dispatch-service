@@ -1,13 +1,13 @@
 import { Injectable } from '@nestjs/common'
 import { type ChannelQueuePayload } from '@wlisfes/chat-web-base-schema/rabbitmq'
 import { DataSource, InjectDataSource } from '@wlisfes/chat-web-base-schema/database'
-import { DispatchSubmitCacheService, type SelectedSubmitSender } from '@/modules/dispatch/dispatch.submit.cache'
+import { DispatchSubmitCacheService } from '@/modules/dispatch/dispatch.submit.cache'
 import * as SrmSchema from '@wlisfes/chat-web-base-schema/chat-web-srm-mysql'
 import * as constants from '@/modules/dispatch/dispatch.constants'
 
 /**
  * 从提交缓存选择端口，并按 msgId 幂等写入 SRM 设备短信记录。
- * Dispatch 只负责提交阶段：写入记录、端口忙换端口、提交失败写回；设备回执写回和供应商计费由 Hooks 处理。
+ * Dispatch 只负责提交阶段：写入记录、调用 SendMock、同步失败写回；送达回调和供应商计费由 Hooks 处理。
  */
 @Injectable()
 export class DispatchSubmitRecorder {
@@ -38,25 +38,6 @@ export class DispatchSubmitRecorder {
             }
         }
         return await this.findExistingRecord(payload.message.msgId)
-    }
-
-    /**
-     * 端口发送队列已满时换端口：把发送记录的端口、设备、供应商和成本快照改为新端口。
-     * 只更新仍处于 submitted 的记录，返回 false 表示记录状态已被其他流程推进。
-     */
-    public async reassign(keyId: number, payload: ChannelQueuePayload, selected: SelectedSubmitSender): Promise<boolean> {
-        const segments = this.positiveInteger(payload.message.segments, 1)
-        const result = await this.dataSource
-            .createQueryBuilder()
-            .update(SrmSchema.TbSrmSimbankMessage)
-            .set(this.senderFields(selected.sender, selected.downLocal, segments))
-            .where('keyId = :keyId AND sendStatus = :submitted', {
-                keyId,
-                submitted: SrmSchema.TbSrmSimbankMessageSendStatus.SUBMITTED
-            })
-            .updateEntity(false)
-            .execute()
-        return Boolean(result.affected)
     }
 
     /**

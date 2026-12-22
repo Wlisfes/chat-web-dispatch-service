@@ -75,19 +75,13 @@ export interface SimbankMessageResult {
     sendStatus: SrmSchema.TbSrmSimbankMessageSendStatus
 }
 
-/** Observe 不可用（连接失败、超时）时写入发送记录的状态码。 */
-export const OBSERVE_UNAVAILABLE_CODE = 'OBSERVE_UNAVAILABLE'
-/** 通道所有端口发送队列持续已满、等待超时时写入发送记录的状态码。 */
-export const PORT_BUSY_CODE = 'PORT_BUSY'
-/** 换端口时通道已没有可用端口的状态码。 */
-export const NO_AVAILABLE_PORT_CODE = 'NO_AVAILABLE_PORT'
+/** SendMock 配置缺失、连接失败、超时或响应异常时写入发送记录的状态码。 */
+export const SENDMOCK_UNAVAILABLE_CODE = 'SENDMOCK_UNAVAILABLE'
+/** 提交缓存中找不到发送记录对应的端口时写入发送记录的状态码。 */
+export const SENDMOCK_SENDER_UNAVAILABLE_CODE = 'SENDMOCK_SENDER_UNAVAILABLE'
 /** 预付余额小于等于 0，不允许发送。 */
 export const INSUFFICIENT_BALANCE_CODE = 'INSUFFICIENT_BALANCE'
 
-/** 端口发送队列已满且没有其他空闲端口时，等待多久再重新选端口。等待期间不确认 MQ 消息，形成背压。 */
-export const DISPATCH_PORT_BUSY_RETRY_MS = 1_000
-/** 端口忙的最长等待时间，超过后记为提交失败。 */
-export const DISPATCH_PORT_BUSY_MAX_WAIT_MS = 60_000
 /** 发送记录状态说明字段长度上限：tb_srm_simbank_message.status_message varchar(512)。 */
 export const STATUS_MESSAGE_MAX_LENGTH = 512
 

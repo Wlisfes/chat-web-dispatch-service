@@ -4,12 +4,23 @@ import { DispatchSubmitCacheService } from '@/modules/dispatch/dispatch.submit.c
 import { DispatchService } from '@/modules/dispatch/dispatch.service'
 import { DispatchSubmitRecorder } from '@/modules/dispatch/dispatch.submit.service'
 import { DispatchSendService } from '@/modules/dispatch/dispatch.send.service'
-import { ObserveModule } from '@/modules/observe/observe.module'
+import { SendmockChannelRegistry } from '@/modules/dispatch/sendmock.channel.registry'
+import { SendmockClient } from '@/modules/dispatch/sendmock.client'
+import { SendmockSmsAdapter } from '@/modules/dispatch/sendmock.sms.adapter'
 import { WalletModule } from '@/modules/wallet/wallet.module'
 
-/** 短信消费模块：只消费队列，不提供接口。入库后异步提交 Observe；设备回执写回和供应商计费由 Hooks 处理。 */
+/** 短信消费模块：只消费队列，不提供接口。入库后调用 SendMock 原生短信接口；异步结果写回和供应商计费由回调链路处理。 */
 @Module({
-    imports: [ObserveModule, WalletModule],
-    providers: [DispatchChannelNotifier, DispatchSubmitCacheService, DispatchSubmitRecorder, DispatchSendService, DispatchService]
+    imports: [WalletModule],
+    providers: [
+        SendmockClient,
+        SendmockSmsAdapter,
+        SendmockChannelRegistry,
+        DispatchChannelNotifier,
+        DispatchSubmitCacheService,
+        DispatchSubmitRecorder,
+        DispatchSendService,
+        DispatchService
+    ]
 })
 export class DispatchModule {}

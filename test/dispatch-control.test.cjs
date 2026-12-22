@@ -11,7 +11,6 @@ function channel(alias, version, status = 'enable', deleted = false) {
         type: 'sms',
         countryKeyId: 86,
         status,
-        sendInterval: 1000,
         maxRetry: 3,
         deleted,
         version
