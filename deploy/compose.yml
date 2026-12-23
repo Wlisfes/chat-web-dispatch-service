@@ -10,6 +10,10 @@ services:
   dispatch-service:
     image: ${IMAGE:?IMAGE is required}
     container_name: chat-web-dispatch-service
+    # 限制容器 CPU 与内存峰值，防止单服务异常占用拖慢本机其他服务
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: '0.50'
     restart: unless-stopped
     logging: *default-logging
     init: true
